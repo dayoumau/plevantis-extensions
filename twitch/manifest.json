@@ -1,15 +1,30 @@
 {
   "manifest_version": 3,
   "name": "Plevantis Twitch",
-  "version": "1.0",
-  "description": "Блок с Twitch-стримом в правой колонке plevantis.net, под карточкой клиента.",
-  "permissions": ["alarms"],
-  "host_permissions": ["https://raw.githubusercontent.com/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Plevantis Twitch" },
-  "content_scripts": [{
-    "matches": ["https://plevantis.net/support/tickets-supervisor*"],
-    "js": ["content.js"],
-    "run_at": "document_idle"
-  }]
+  "version": "1.1",
+  "description": "Блок с Twitch-стримом в правой колонке plevantis.net, под карточкой клиента. Клик по иконке — включить / выключить.",
+  "permissions": [
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://raw.githubusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Plevantis Twitch"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://plevantis.net/support/tickets-supervisor*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

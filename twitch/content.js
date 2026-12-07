@@ -15,6 +15,9 @@ if (window.top === window)
   const HEADER_H = 32;
   const GAP = 12;
 
+  const ext = typeof chrome !== 'undefined' && chrome.runtime?.id ? chrome : null;
+  let enabled = false;   // клик по иконке расширения включает / выключает блок (chrome.storage: enabled)
+
   const cfg = { channel: '', collapsed: false, stopped: false };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (_) {} };
@@ -56,7 +59,7 @@ if (window.top === window)
   // ---------- блок-место в колонке ----------
   let slot = null, card = null;
   function placeSlot() {
-    const panel = findPanel();
+    const panel = enabled ? findPanel() : null;
     card = panel ? cardOf(panel) : null;
     if (!card) { slot?.remove(); return; }
     if (!slot) { slot = document.createElement('div'); slot.id = SLOT_ID; }
@@ -135,6 +138,7 @@ if (window.top === window)
   }
 
   function update() {
+    if (!enabled) return;
     minBtn.textContent = cfg.collapsed ? '▸' : '▾';
     body.style.display = cfg.collapsed ? 'none' : 'block';
     loadStream();
@@ -155,7 +159,7 @@ if (window.top === window)
   root.querySelector('.title').onclick = toggle;
   root.querySelector('.stop').onclick = () => { cfg.stopped = true; update(); };
   addEventListener('keydown', e => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); toggle(); }
+    if (enabled && e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); toggle(); }
   }, true);
 
   // ---------- каждый кадр: блок ровно поверх места, с обрезкой по прокручиваемой колонке ----------
@@ -169,6 +173,7 @@ if (window.top === window)
   let last = '';
   function follow() {
     requestAnimationFrame(follow);
+    if (!enabled) return;
     if (!host.isConnected) document.body.append(host);
     const ok = slot && slot.isConnected && card && card.isConnected && slot.previousElementSibling === card;
     if (!ok) { if (last !== 'hidden') { host.style.visibility = 'hidden'; last = 'hidden'; } return; }
@@ -198,11 +203,24 @@ if (window.top === window)
   // карточку ищем заново, когда страница меняется (не чаще раза в 300 мс)
   let t = 0;
   new MutationObserver(muts => {
-    if (muts.every(m => m.target === slot || m.target === host)) return;
+    if (!enabled || muts.every(m => m.target === slot || m.target === host)) return;
     if (!t) t = setTimeout(() => { t = 0; placeSlot(); }, 300);
   }).observe(document.body, { childList: true, subtree: true });
 
-  document.body.append(host);
-  update();
+  // ---------- включить / выключить (клик по иконке расширения) ----------
+  function setEnabled(on) {
+    if (on === enabled) return;
+    enabled = on;
+    if (on) { document.body.append(host); update(); return; }
+    frame?.remove(); frame = null;   // стрим останавливается
+    slot?.remove();
+    host.remove();
+    last = '';
+  }
+
   follow();
+  if (ext) {
+    ext.storage.local.get({ enabled: true }).then(s => setEnabled(s.enabled !== false));
+    ext.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.enabled) setEnabled(ch.enabled.newValue !== false); });
+  } else setEnabled(true);   // тестовая страница без расширения
 })();

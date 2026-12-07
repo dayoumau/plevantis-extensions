@@ -4,6 +4,7 @@
 // а сам TikTok лежит поверх него и каждый кадр подгоняется под его положение.
 // Сайт перерисовывает страницу — лента не перезагружается и не теряет место, где вы листали.
 // Встроить tiktok.com позволяет правило из rules.json (только когда его открывает plevantis.net).
+// Клик по иконке расширения выключает колонку (настройка enabled в chrome.storage).
 
 (() => {
   'use strict';
@@ -16,11 +17,14 @@
   const DEFAULT_W = 270;
   const HOME = 'https://www.tiktok.com/foryou';
   const LEFT_SEL = 'div[style*="display: flex; gap: 12px; align-items: flex-start"] > div[style*="min-width: 300px"][style*="flex-shrink: 0"]';
+  const ext = typeof chrome !== 'undefined' && chrome.runtime?.id ? chrome : null;
 
   const cfg = { collapsed: false, width: DEFAULT_W };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) {}
   if (!WIDTHS.includes(cfg.width)) cfg.width = DEFAULT_W;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (_) {} };
+
+  let enabled = false;
 
   // ---------- ряд «список | тикет» ----------
   function findLeftColumn() {
@@ -47,7 +51,7 @@
 
   let slot = null, left = null;
   function placeSlot() {
-    left = findLeftColumn();
+    left = enabled ? findLeftColumn() : null;
     if (!left) { slot?.remove(); return; }
     if (!slot) { slot = document.createElement('div'); slot.id = SLOT_ID; }
     const w = cfg.collapsed ? 140 : cfg.width;
@@ -88,10 +92,18 @@
 
   const $ = s => root.querySelector(s);
   const body = $('.body'), minBtn = $('.min');
-  let frame = null;
+  let frame = null, frameToken = 0;
 
-  function makeFrame() {
-    frame?.remove();
+  // перед загрузкой просим фоновую часть включить для этой вкладки «телефонный» TikTok
+  const askMobile = () => ext
+    ? Promise.race([ext.runtime.sendMessage({ type: 'tiktok-feed' }).catch(() => {}), new Promise(r => setTimeout(r, 1500))])
+    : Promise.resolve();
+
+  async function makeFrame() {
+    const token = ++frameToken;
+    frame?.remove(); frame = null;
+    await askMobile();
+    if (token !== frameToken || !enabled) return;
     frame = document.createElement('iframe');
     frame.src = HOME;
     // без allow-top-navigation: TikTok не сможет увести всю страницу plevantis на себя
@@ -102,6 +114,7 @@
   }
 
   function update() {
+    if (!enabled) return;
     minBtn.textContent = cfg.collapsed ? '▸' : '▾';
     body.style.display = cfg.collapsed ? 'none' : '';
     $('.home').style.display = $('.wide').style.display = cfg.collapsed ? 'none' : '';
@@ -110,19 +123,32 @@
     placeSlot();
   }
 
-  const toggle = () => { cfg.collapsed = !cfg.collapsed; update(); };
+  // ---------- включить / выключить (клик по иконке расширения) ----------
+  function setEnabled(on) {
+    if (on === enabled) return;
+    enabled = on;
+    if (on) { document.body.append(host); update(); return; }
+    frameToken++;
+    frame?.remove(); frame = null;   // видео останавливается
+    slot?.remove();
+    host.remove();
+    last = '';
+  }
+
+  const toggle = () => { if (!enabled) return; cfg.collapsed = !cfg.collapsed; update(); };
   minBtn.onclick = toggle;
   $('.title').onclick = toggle;
   $('.home').onclick = makeFrame;
   $('.wide').onclick = () => { cfg.width = WIDTHS[(WIDTHS.indexOf(cfg.width) + 1) % WIDTHS.length]; update(); };
   addEventListener('keydown', e => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyY') { e.preventDefault(); toggle(); }
+    if (enabled && e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyY') { e.preventDefault(); toggle(); }
   }, true);
 
   // ---------- каждый кадр: блок ровно поверх места ----------
   let last = '';
   function follow() {
     requestAnimationFrame(follow);
+    if (!enabled) return;
     if (!host.isConnected) document.body.append(host);
     const ok = slot && slot.isConnected && left && left.isConnected && slot.previousElementSibling === left;
     if (!ok) { if (last !== 'hidden') { host.style.visibility = 'hidden'; last = 'hidden'; } return; }
@@ -140,12 +166,14 @@
 
   let t = 0;
   new MutationObserver(muts => {
-    if (muts.every(m => m.target === slot || m.target === host)) return;
+    if (!enabled || muts.every(m => m.target === slot || m.target === host)) return;
     if (!t) t = setTimeout(() => { t = 0; placeSlot(); }, 300);
   }).observe(document.body, { childList: true, subtree: true });
   addEventListener('resize', () => placeSlot());
 
-  document.body.append(host);
-  update();
   follow();
+  if (ext) {
+    ext.storage.local.get({ enabled: true }).then(s => setEnabled(s.enabled !== false));
+    ext.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.enabled) setEnabled(ch.enabled.newValue !== false); });
+  } else setEnabled(true);   // тестовая страница без расширения
 })();
