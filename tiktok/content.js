@@ -19,7 +19,7 @@
   const LEFT_SEL = 'div[style*="display: flex; gap: 12px; align-items: flex-start"] > div[style*="min-width: 300px"][style*="flex-shrink: 0"]';
   const ext = typeof chrome !== 'undefined' && chrome.runtime?.id ? chrome : null;
 
-  const cfg = { collapsed: false, width: DEFAULT_W };
+  const cfg = { collapsed: false, width: DEFAULT_W, volume: 50, muted: false };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) {}
   if (!WIDTHS.includes(cfg.width)) cfg.width = DEFAULT_W;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (_) {} };
@@ -78,11 +78,14 @@
                color: #9aa3bd; cursor: pointer; font-size: 13px; }
       button:hover { background: rgba(255,255,255,.08); color: #fff; }
       .body { position: relative; flex: 1; background: #000; }
+      .vol { flex: none; width: 64px; height: 4px; margin: 0 4px 0 0; accent-color: #fe2c55; cursor: pointer; }
       iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
     </style>
     <div class="box">
       <div class="bar">
         <span class="title" title="Свернуть / развернуть (Alt+Y)">TikTok</span>
+        <button class="mute" title="Звук вкл / выкл">🔊</button>
+        <input class="vol" type="range" min="0" max="100" step="1" title="Громкость (колёсико — точнее)">
         <button class="home" title="На главную ленту">⟳</button>
         <button class="wide" title="Ширина колонки">↔</button>
         <button class="min" title="Свернуть / развернуть (Alt+Y)">▾</button>
@@ -110,14 +113,53 @@
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation');
     frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write';
     frame.allowFullscreen = true;
+    frame.addEventListener('load', sendVolume);
     body.append(frame);
   }
+
+  // ---------- громкость: ползунок в шапке, применяет frame.js внутри TikTok ----------
+  const muteBtn = $('.mute'), vol = $('.vol');
+  let blocked = false;   // браузер не дал включить звук без клика — ждём клик по 🔊
+  function paintVolume() {
+    const off = cfg.muted || !cfg.volume || blocked;
+    muteBtn.textContent = off ? '🔇' : cfg.volume < 50 ? '🔉' : '🔊';
+    muteBtn.title = blocked ? 'Нажмите, чтобы включить звук' : 'Звук вкл / выкл';
+    vol.value = cfg.volume;
+  }
+  function sendVolume() {
+    frame?.contentWindow?.postMessage({ type: 'plevantis-tiktok-volume', volume: cfg.volume / 100, muted: cfg.muted }, '*');
+  }
+  function setVolume(v, muted) {
+    cfg.volume = Math.max(0, Math.min(100, Math.round(v)));
+    cfg.muted = muted ?? !cfg.volume;
+    blocked = false;
+    paintVolume(); sendVolume(); save();
+  }
+  vol.addEventListener('input', () => setVolume(+vol.value, false));
+  vol.addEventListener('wheel', e => { e.preventDefault(); setVolume(cfg.volume + (e.deltaY < 0 ? 5 : -5), false); }, { passive: false });
+  for (const t of ['keydown', 'keyup', 'keypress']) vol.addEventListener(t, e => e.stopPropagation());   // стрелки — громкость, а не горячие клавиши сайта
+  muteBtn.onclick = () => {
+    if (blocked) return setVolume(cfg.volume || 50, false);
+    const on = cfg.muted || !cfg.volume;
+    setVolume(on && !cfg.volume ? 50 : cfg.volume, !on);
+  };
+  addEventListener('message', e => {
+    if (!frame || e.source !== frame.contentWindow) return;
+    const d = e.data || {};
+    if (d.type === 'plevantis-tiktok-hello') sendVolume();
+    else if (d.type === 'plevantis-tiktok-blocked') { blocked = true; paintVolume(); }
+    else if (d.type === 'plevantis-tiktok-user-volume') {   // звук поменяли кнопками самого TikTok
+      cfg.volume = Math.round(d.volume * 100); cfg.muted = !!d.muted; blocked = false;
+      paintVolume(); save();
+    }
+  });
+  paintVolume();
 
   function update() {
     if (!enabled) return;
     minBtn.textContent = cfg.collapsed ? '▸' : '▾';
     body.style.display = cfg.collapsed ? 'none' : '';
-    $('.home').style.display = $('.wide').style.display = cfg.collapsed ? 'none' : '';
+    for (const el of [$('.home'), $('.wide'), muteBtn, vol]) el.style.display = cfg.collapsed ? 'none' : '';
     if (!frame) makeFrame();
     save();
     placeSlot();

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Plevantis TikTok",
-  "version": "1.3",
+  "version": "1.4",
   "description": "Лента TikTok колонкой между списком тикетов и открытым тикетом на plevantis.net. Клик по иконке — включить / выключить.",
   "permissions": ["declarativeNetRequest", "alarms", "storage"],
   "host_permissions": ["https://*.tiktok.com/*", "https://plevantis.net/*", "https://raw.githubusercontent.com/*"],
